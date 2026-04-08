@@ -2,63 +2,113 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
+use App\Http\Requests\StoreProductRequest;
+use App\Http\Requests\UpdateProductRequest;
+use App\Models\Categories;
+use App\Models\Products;
+use Illuminate\Support\Facades\Log;
+use Inertia\Inertia;
+use Inertia\Response;
 
 class ProductsController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    public function index(): Response
     {
-        //
+        try {
+            $products = Products::with('category')->latest()->get();
+        } catch (\Throwable $e) {
+            Log::error('Failed to load products', ['error' => $e->getMessage()]);
+
+            return Inertia::render('Admin/poducts/index', ['products' => [], 'categories' => []]);
+        }
+
+        return Inertia::render('Admin/poducts/index', [
+            'products' => $products,
+        ]);
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
+    public function create(): Response
     {
-        //
+        try {
+            $categories = Categories::orderBy('name')->get(['id', 'name']);
+        } catch (\Throwable $e) {
+            Log::error('Failed to load categories for product create', ['error' => $e->getMessage()]);
+
+            return redirect()->route('products.index')->withErrors(['general' => 'Could not load the create page.']);
+        }
+
+        return Inertia::render('Admin/poducts/create', [
+            'categories' => $categories,
+        ]);
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(Request $request)
+    public function store(StoreProductRequest $request)
     {
-        //
+        try {
+            Products::create($request->validated());
+        } catch (\Throwable $e) {
+            Log::error('Failed to create product', ['error' => $e->getMessage()]);
+
+            return redirect()->back()->withErrors(['general' => 'Could not create product. Please try again.']);
+        }
+
+        return redirect()->route('products.index');
     }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(string $id)
+    public function show(Products $product): Response
     {
-        //
+        try {
+            $product->load('category');
+        } catch (\Throwable $e) {
+            Log::error('Failed to load product', ['id' => $product->id, 'error' => $e->getMessage()]);
+
+            return redirect()->route('products.index')->withErrors(['general' => 'Could not load product details.']);
+        }
+
+        return Inertia::render('Admin/poducts/show', [
+            'product' => $product,
+        ]);
     }
 
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(string $id)
+    public function edit(Products $product): Response
     {
-        //
+        try {
+            $categories = Categories::orderBy('name')->get(['id', 'name']);
+        } catch (\Throwable $e) {
+            Log::error('Failed to load product for editing', ['id' => $product->id, 'error' => $e->getMessage()]);
+
+            return redirect()->route('products.index')->withErrors(['general' => 'Could not load product for editing.']);
+        }
+
+        return Inertia::render('Admin/poducts/edit', [
+            'product'    => $product,
+            'categories' => $categories,
+        ]);
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, string $id)
+    public function update(UpdateProductRequest $request, Products $product)
     {
-        //
+        try {
+            $product->update($request->validated());
+        } catch (\Throwable $e) {
+            Log::error('Failed to update product', ['id' => $product->id, 'error' => $e->getMessage()]);
+
+            return redirect()->back()->withErrors(['general' => 'Could not update product. Please try again.']);
+        }
+
+        return redirect()->route('products.index');
     }
 
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(string $id)
+    public function destroy(Products $product)
     {
-        //
+        try {
+            $product->delete();
+        } catch (\Throwable $e) {
+            Log::error('Failed to delete product', ['id' => $product->id, 'error' => $e->getMessage()]);
+
+            return redirect()->back()->withErrors(['general' => 'Could not delete product.']);
+        }
+
+        return redirect()->route('products.index');
     }
 }

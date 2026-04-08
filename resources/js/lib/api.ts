@@ -19,6 +19,7 @@ export async function apiFetch<T = unknown>(
 ): Promise<T> {
     const response = await fetch(url, {
         method,
+        credentials: 'same-origin',
         headers: {
             'Content-Type': 'application/json',
             Accept: 'application/json',

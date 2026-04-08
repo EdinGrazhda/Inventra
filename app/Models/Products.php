@@ -10,7 +10,11 @@ class Products extends Model
 {
 
     protected $table = 'product';
-    protected $fillable = ['name', 'description', 'price', 'category_id'];
+    protected $fillable = ['name', 'description', 'price', 'sku', 'image', 'stock', 'category_id'];
+
+    protected $casts = [
+        'price' => 'float',
+    ];
 
     public function category(): BelongsTo
     {
