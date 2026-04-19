@@ -19,7 +19,7 @@ class ProductsController extends Controller
         } catch (\Throwable $e) {
             Log::error('Failed to load products', ['error' => $e->getMessage()]);
 
-            return Inertia::render('Admin/poducts/index', ['products' => [], 'categories' => []]);
+            return Inertia::render('Admin/poducts/index', ['products' => []]);
         }
 
         return Inertia::render('Admin/poducts/index', [

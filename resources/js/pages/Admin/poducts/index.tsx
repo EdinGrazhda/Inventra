@@ -1,8 +1,9 @@
-﻿import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import {
     ArrowUpDown,
     DollarSign,
     Eye,
+    Minus,
     Package,
     Pencil,
     Plus,
@@ -13,6 +14,14 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import AppLayout from '@/layouts/app-layout';
 import { apiFetch } from '@/lib/api';
@@ -26,6 +35,7 @@ type Product = {
     name: string;
     description: string | null;
     price: number;
+    quantity: number;
     stock: 'in_stock' | 'out_of_stock' | 'pre_order';
     image: string | null;
     category_id: number | null;
@@ -40,9 +50,12 @@ const stockLabels: Record<Product['stock'], string> = {
 };
 
 const stockColors: Record<Product['stock'], string> = {
-    in_stock: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
-    out_of_stock: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-    pre_order: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400',
+    in_stock:
+        'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
+    out_of_stock:
+        'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+    pre_order:
+        'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400',
 };
 
 const breadcrumbs: BreadcrumbItem[] = [
@@ -52,22 +65,47 @@ const breadcrumbs: BreadcrumbItem[] = [
 
 export default function ProductsIndex({ products }: { products: Product[] }) {
     const [deleting, setDeleting] = useState<number | null>(null);
+    const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+    const [updatingQty, setUpdatingQty] = useState<number | null>(null);
     const [search, setSearch] = useState('');
-    const [stockFilter, setStockFilter] = useState<Product['stock'] | 'all'>('all');
+    const [stockFilter, setStockFilter] = useState<Product['stock'] | 'all'>(
+        'all',
+    );
     const [categoryFilter, setCategoryFilter] = useState('');
     const [minPrice, setMinPrice] = useState('');
     const [maxPrice, setMaxPrice] = useState('');
-    const [sortBy, setSortBy] = useState<'name' | 'sku' | 'price' | 'created_at'>('created_at');
+    const [sortBy, setSortBy] = useState<
+        'name' | 'sku' | 'price' | 'created_at'
+    >('created_at');
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
+    async function updateQuantity(id: number, delta: number) {
+        setUpdatingQty(id);
+        try {
+            await apiFetch(`/api/products/${id}/quantity`, 'PATCH', { delta });
+            router.reload({ only: ['products'] });
+        } finally {
+            setUpdatingQty(null);
+        }
+    }
+
     const categories = useMemo(
-        () => Array.from(new Map(products.filter((p) => p.category).map((p) => [p.category!.id, p.category!])).values()),
+        () =>
+            Array.from(
+                new Map(
+                    products
+                        .filter((p) => p.category)
+                        .map((p) => [p.category!.id, p.category!]),
+                ).values(),
+            ),
         [products],
     );
 
     const totalValue = products.reduce((s, p) => s + p.price, 0);
     const inStockCount = products.filter((p) => p.stock === 'in_stock').length;
-    const outOfStockCount = products.filter((p) => p.stock === 'out_of_stock').length;
+    const outOfStockCount = products.filter(
+        (p) => p.stock === 'out_of_stock',
+    ).length;
 
     function toggleSort(col: typeof sortBy) {
         if (sortBy === col) {
@@ -88,7 +126,12 @@ export default function ProductsIndex({ products }: { products: Product[] }) {
         setSortDir('desc');
     }
 
-    const isFiltered = search !== '' || stockFilter !== 'all' || categoryFilter !== '' || minPrice !== '' || maxPrice !== '';
+    const isFiltered =
+        search !== '' ||
+        stockFilter !== 'all' ||
+        categoryFilter !== '' ||
+        minPrice !== '' ||
+        maxPrice !== '';
 
     const filtered = useMemo(() => {
         let rows = [...products];
@@ -129,13 +172,22 @@ export default function ProductsIndex({ products }: { products: Product[] }) {
         });
 
         return rows;
-    }, [products, search, stockFilter, categoryFilter, minPrice, maxPrice, sortBy, sortDir]);
+    }, [
+        products,
+        search,
+        stockFilter,
+        categoryFilter,
+        minPrice,
+        maxPrice,
+        sortBy,
+        sortDir,
+    ]);
 
-    async function handleDelete(id: number, name: string) {
-        if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
+    async function handleDelete(id: number) {
         setDeleting(id);
         try {
             await apiFetch(`/api/products/${id}`, 'DELETE');
+            setDeleteTarget(null);
             router.reload({ only: ['products'] });
         } finally {
             setDeleting(null);
@@ -149,9 +201,12 @@ export default function ProductsIndex({ products }: { products: Product[] }) {
                 {/* Header */}
                 <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
-                        <h1 className="text-2xl font-bold tracking-tight">Products</h1>
+                        <h1 className="text-2xl font-bold tracking-tight">
+                            Products
+                        </h1>
                         <p className="mt-1 text-sm text-muted-foreground">
-                            Manage your inventory — track stock, pricing, and categories.
+                            Manage your inventory — track stock, pricing, and
+                            categories.
                         </p>
                     </div>
                     <Link href="/products/create">
@@ -176,14 +231,18 @@ export default function ProductsIndex({ products }: { products: Product[] }) {
                             <span className="size-4 rounded-full bg-green-500" />
                             In Stock
                         </div>
-                        <p className="text-3xl font-bold text-green-600">{inStockCount}</p>
+                        <p className="text-3xl font-bold text-green-600">
+                            {inStockCount}
+                        </p>
                     </div>
                     <div className="rounded-xl border bg-card p-4">
                         <div className="mb-1 flex items-center gap-2 text-sm text-muted-foreground">
                             <span className="size-4 rounded-full bg-red-500" />
                             Out of Stock
                         </div>
-                        <p className="text-3xl font-bold text-red-600">{outOfStockCount}</p>
+                        <p className="text-3xl font-bold text-red-600">
+                            {outOfStockCount}
+                        </p>
                     </div>
                     <div className="rounded-xl border bg-card p-4">
                         <div className="mb-1 flex items-center gap-2 text-sm text-muted-foreground">
@@ -191,7 +250,10 @@ export default function ProductsIndex({ products }: { products: Product[] }) {
                             Total Value
                         </div>
                         <p className="text-3xl font-bold">
-                            {totalValue.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}
+                            {totalValue.toLocaleString('en-US', {
+                                style: 'currency',
+                                currency: 'USD',
+                            })}
                         </p>
                     </div>
                 </div>
@@ -218,8 +280,12 @@ export default function ProductsIndex({ products }: { products: Product[] }) {
                         {/* Stock filter */}
                         <select
                             value={stockFilter}
-                            onChange={(e) => setStockFilter(e.target.value as Product['stock'] | 'all')}
-                            className="h-8 rounded-md border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                            onChange={(e) =>
+                                setStockFilter(
+                                    e.target.value as Product['stock'] | 'all',
+                                )
+                            }
+                            className="h-8 rounded-md border border-input bg-background px-3 text-sm text-foreground focus:ring-1 focus:ring-ring focus:outline-none"
                         >
                             <option value="all">All statuses</option>
                             <option value="in_stock">In Stock</option>
@@ -231,8 +297,10 @@ export default function ProductsIndex({ products }: { products: Product[] }) {
                         {categories.length > 0 && (
                             <select
                                 value={categoryFilter}
-                                onChange={(e) => setCategoryFilter(e.target.value)}
-                                className="h-8 rounded-md border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                                onChange={(e) =>
+                                    setCategoryFilter(e.target.value)
+                                }
+                                className="h-8 rounded-md border border-input bg-background px-3 text-sm text-foreground focus:ring-1 focus:ring-ring focus:outline-none"
                             >
                                 <option value="">All categories</option>
                                 {categories.map((c) => (
@@ -245,7 +313,9 @@ export default function ProductsIndex({ products }: { products: Product[] }) {
 
                         {/* Price range */}
                         <div className="flex items-center gap-1.5">
-                            <span className="text-xs whitespace-nowrap text-muted-foreground">Price ≥</span>
+                            <span className="text-xs whitespace-nowrap text-muted-foreground">
+                                Price ≥
+                            </span>
                             <Input
                                 type="number"
                                 min={0}
@@ -256,7 +326,9 @@ export default function ProductsIndex({ products }: { products: Product[] }) {
                             />
                         </div>
                         <div className="flex items-center gap-1.5">
-                            <span className="text-xs whitespace-nowrap text-muted-foreground">≤</span>
+                            <span className="text-xs whitespace-nowrap text-muted-foreground">
+                                ≤
+                            </span>
                             <Input
                                 type="number"
                                 min={0}
@@ -268,7 +340,12 @@ export default function ProductsIndex({ products }: { products: Product[] }) {
                         </div>
 
                         {isFiltered && (
-                            <Button variant="ghost" size="sm" onClick={clearFilters} className="h-8 gap-1.5 text-muted-foreground">
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={clearFilters}
+                                className="h-8 gap-1.5 text-muted-foreground"
+                            >
                                 <X className="size-3.5" /> Clear
                             </Button>
                         )}
@@ -287,49 +364,93 @@ export default function ProductsIndex({ products }: { products: Product[] }) {
                     <table className="w-full text-sm">
                         <thead>
                             <tr className="border-b bg-muted/40">
-                                <th className="px-5 py-3 text-left font-medium text-muted-foreground">#</th>
                                 <th className="px-5 py-3 text-left font-medium text-muted-foreground">
-                                    <button onClick={() => toggleSort('sku')} className="flex items-center gap-1 transition-colors hover:text-foreground">
+                                    #
+                                </th>
+                                <th className="px-5 py-3 text-left font-medium text-muted-foreground">
+                                    <button
+                                        onClick={() => toggleSort('sku')}
+                                        className="flex items-center gap-1 transition-colors hover:text-foreground"
+                                    >
                                         SKU
-                                        <ArrowUpDown className={`size-3.5 ${sortBy === 'sku' ? 'text-primary' : 'opacity-40'}`} />
+                                        <ArrowUpDown
+                                            className={`size-3.5 ${sortBy === 'sku' ? 'text-primary' : 'opacity-40'}`}
+                                        />
                                     </button>
                                 </th>
                                 <th className="px-5 py-3 text-left font-medium text-muted-foreground">
-                                    <button onClick={() => toggleSort('name')} className="flex items-center gap-1 transition-colors hover:text-foreground">
+                                    <button
+                                        onClick={() => toggleSort('name')}
+                                        className="flex items-center gap-1 transition-colors hover:text-foreground"
+                                    >
                                         Name
-                                        <ArrowUpDown className={`size-3.5 ${sortBy === 'name' ? 'text-primary' : 'opacity-40'}`} />
+                                        <ArrowUpDown
+                                            className={`size-3.5 ${sortBy === 'name' ? 'text-primary' : 'opacity-40'}`}
+                                        />
                                     </button>
                                 </th>
-                                <th className="hidden px-5 py-3 text-left font-medium text-muted-foreground md:table-cell">Category</th>
+                                <th className="hidden px-5 py-3 text-left font-medium text-muted-foreground md:table-cell">
+                                    Category
+                                </th>
                                 <th className="px-5 py-3 text-right font-medium text-muted-foreground">
-                                    <button onClick={() => toggleSort('price')} className="inline-flex items-center gap-1 transition-colors hover:text-foreground">
+                                    <button
+                                        onClick={() => toggleSort('price')}
+                                        className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
+                                    >
                                         Price
-                                        <ArrowUpDown className={`size-3.5 ${sortBy === 'price' ? 'text-primary' : 'opacity-40'}`} />
+                                        <ArrowUpDown
+                                            className={`size-3.5 ${sortBy === 'price' ? 'text-primary' : 'opacity-40'}`}
+                                        />
                                     </button>
                                 </th>
-                                <th className="px-5 py-3 text-center font-medium text-muted-foreground">Status</th>
-                                <th className="px-5 py-3 text-right font-medium text-muted-foreground">Actions</th>
+                                <th className="px-5 py-3 text-center font-medium text-muted-foreground">
+                                    Qty
+                                </th>
+                                <th className="px-5 py-3 text-center font-medium text-muted-foreground">
+                                    Status
+                                </th>
+                                <th className="px-5 py-3 text-right font-medium text-muted-foreground">
+                                    Actions
+                                </th>
                             </tr>
                         </thead>
                         <tbody>
                             {filtered.length === 0 ? (
                                 <tr>
-                                    <td colSpan={7} className="py-16 text-center">
+                                    <td
+                                        colSpan={8}
+                                        className="py-16 text-center"
+                                    >
                                         <div className="flex flex-col items-center gap-2 text-muted-foreground">
                                             <Package className="size-8 opacity-30" />
                                             {products.length === 0 ? (
                                                 <>
-                                                    <p className="text-sm">No products yet.</p>
+                                                    <p className="text-sm">
+                                                        No products yet.
+                                                    </p>
                                                     <Link href="/products/create">
-                                                        <Button size="sm" variant="outline" className="mt-1">
-                                                            Add your first product
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            className="mt-1"
+                                                        >
+                                                            Add your first
+                                                            product
                                                         </Button>
                                                     </Link>
                                                 </>
                                             ) : (
                                                 <>
-                                                    <p className="text-sm">No products match your filters.</p>
-                                                    <Button size="sm" variant="outline" className="mt-1" onClick={clearFilters}>
+                                                    <p className="text-sm">
+                                                        No products match your
+                                                        filters.
+                                                    </p>
+                                                    <Button
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="mt-1"
+                                                        onClick={clearFilters}
+                                                    >
                                                         Clear filters
                                                     </Button>
                                                 </>
@@ -339,34 +460,92 @@ export default function ProductsIndex({ products }: { products: Product[] }) {
                                 </tr>
                             ) : (
                                 filtered.map((product, idx) => (
-                                    <tr key={product.id} className="border-b last:border-0 hover:bg-muted/30">
-                                        <td className="px-5 py-3 text-muted-foreground">{idx + 1}</td>
-                                        <td className="px-5 py-3 font-mono text-xs">{product.sku}</td>
-                                        <td className="px-5 py-3 font-medium">{product.name}</td>
+                                    <tr
+                                        key={product.id}
+                                        className="border-b last:border-0 hover:bg-muted/30"
+                                    >
+                                        <td className="px-5 py-3 text-muted-foreground">
+                                            {idx + 1}
+                                        </td>
+                                        <td className="px-5 py-3 font-mono text-xs">
+                                            {product.sku}
+                                        </td>
+                                        <td className="px-5 py-3 font-medium">
+                                            {product.name}
+                                        </td>
                                         <td className="hidden px-5 py-3 text-muted-foreground md:table-cell">
                                             {product.category ? (
-                                                <span className="rounded-full bg-muted px-2 py-0.5 text-xs">{product.category.name}</span>
+                                                <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
+                                                    {product.category.name}
+                                                </span>
                                             ) : (
-                                                <span className="text-xs italic">—</span>
+                                                <span className="text-xs italic">
+                                                    —
+                                                </span>
                                             )}
                                         </td>
                                         <td className="px-5 py-3 text-right font-medium">
-                                            {product.price.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}
+                                            {product.price.toLocaleString(
+                                                'en-US',
+                                                {
+                                                    style: 'currency',
+                                                    currency: 'USD',
+                                                },
+                                            )}
+                                        </td>
+                                        <td className="px-5 py-3">
+                                            <div className="flex items-center justify-end gap-1">
+                                                <Button
+                                                    variant="outline"
+                                                    size="icon"
+                                                    className="size-6"
+                                                    disabled={updatingQty === product.id || product.quantity <= 0}
+                                                    onClick={() => updateQuantity(product.id, -1)}
+                                                >
+                                                    <Minus className="size-3" />
+                                                </Button>
+                                                <span className="w-8 text-center text-sm font-medium tabular-nums">
+                                                    {product.quantity}
+                                                </span>
+                                                <Button
+                                                    variant="outline"
+                                                    size="icon"
+                                                    className="size-6"
+                                                    disabled={updatingQty === product.id}
+                                                    onClick={() => updateQuantity(product.id, 1)}
+                                                >
+                                                    <Plus className="size-3" />
+                                                </Button>
+                                            </div>
                                         </td>
                                         <td className="px-5 py-3 text-center">
-                                            <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${stockColors[product.stock]}`}>
+                                            <span
+                                                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${stockColors[product.stock]}`}
+                                            >
                                                 {stockLabels[product.stock]}
                                             </span>
                                         </td>
                                         <td className="px-5 py-3">
                                             <div className="flex items-center justify-end gap-1">
-                                                <Link href={`/products/${product.id}`}>
-                                                    <Button variant="ghost" size="icon" className="size-7">
+                                                <Link
+                                                    href={`/products/${product.id}`}
+                                                >
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="size-7"
+                                                    >
                                                         <Eye className="size-3.5" />
                                                     </Button>
                                                 </Link>
-                                                <Link href={`/products/${product.id}/edit`}>
-                                                    <Button variant="ghost" size="icon" className="size-7">
+                                                <Link
+                                                    href={`/products/${product.id}/edit`}
+                                                >
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="size-7"
+                                                    >
                                                         <Pencil className="size-3.5" />
                                                     </Button>
                                                 </Link>
@@ -374,8 +553,12 @@ export default function ProductsIndex({ products }: { products: Product[] }) {
                                                     variant="ghost"
                                                     size="icon"
                                                     className="size-7 text-destructive hover:text-destructive"
-                                                    disabled={deleting === product.id}
-                                                    onClick={() => handleDelete(product.id, product.name)}
+                                                    disabled={
+                                                        deleting === product.id
+                                                    }
+                                                    onClick={() =>
+                                                        setDeleteTarget(product)
+                                                    }
                                                 >
                                                     <Trash2 className="size-3.5" />
                                                 </Button>
@@ -388,6 +571,28 @@ export default function ProductsIndex({ products }: { products: Product[] }) {
                     </table>
                 </div>
             </div>
+
+            {/* Delete Confirmation Dialog */}
+            <Dialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Delete Product</DialogTitle>
+                        <DialogDescription>
+                            Are you sure you want to delete <span className="font-medium text-foreground">{deleteTarget?.name}</span>? This action cannot be undone.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setDeleteTarget(null)}>Cancel</Button>
+                        <Button
+                            variant="destructive"
+                            disabled={deleting === deleteTarget?.id}
+                            onClick={() => deleteTarget && handleDelete(deleteTarget.id)}
+                        >
+                            {deleting === deleteTarget?.id ? 'Deleting...' : 'Delete'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </AppLayout>
     );
 }

@@ -7,6 +7,7 @@ use App\Http\Requests\StoreProductRequest;
 use App\Http\Requests\UpdateProductRequest;
 use App\Http\Resources\ProductResource;
 use App\Models\Products;
+use App\Models\Sale;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Log;
@@ -76,5 +77,39 @@ class ProductsController extends Controller
         }
 
         return response()->json(['message' => 'Product deleted.']);
+    }
+
+    public function updateQuantity(\Illuminate\Http\Request $request, Products $product): JsonResponse|ProductResource
+    {
+        $data = $request->validate([
+            'delta' => ['required', 'integer'],
+        ]);
+
+        $newQty = $product->quantity + $data['delta'];
+
+        if ($newQty < 0) {
+            return response()->json(['message' => 'Quantity cannot be negative.'], 422);
+        }
+
+        try {
+            $product->update(['quantity' => $newQty]);
+
+            // Record a sale when quantity decreases
+            if ($data['delta'] < 0) {
+                $soldQty = abs($data['delta']);
+                Sale::create([
+                    'product_id'  => $product->id,
+                    'quantity'    => $soldQty,
+                    'unit_price'  => $product->price,
+                    'total_price' => $product->price * $soldQty,
+                ]);
+            }
+        } catch (\Throwable $e) {
+            Log::error('API: Failed to update product quantity', ['id' => $product->id, 'error' => $e->getMessage()]);
+
+            return response()->json(['message' => 'Could not update quantity.'], 500);
+        }
+
+        return new ProductResource($product->load('category'));
     }
 }
